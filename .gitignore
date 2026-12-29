@@ -1,0 +1,18 @@
+# Excluded legacy subproject
+list2go/
+tests/test_list2go.py
+
+# Runtime data, uploads, logs, secrets
+data/
+debug.log
+*.log
+.env
+.env.*
+!.env.example
+
+# Python / tooling caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

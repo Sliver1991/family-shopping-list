@@ -1,0 +1,27 @@
+services:
+  webapp:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - shopping_data:/data
+    environment:
+      PORT: "8000"
+      DATA_DIR: /data
+      ACCESS_TOKEN: ${ACCESS_TOKEN:-}
+      WAHA_ENABLED: ${WAHA_ENABLED:-}
+      WAHA_LISTENER_ENABLED: ${WAHA_LISTENER_ENABLED:-}
+      WAHA_BASE_URL: ${WAHA_BASE_URL:-}
+      WAHA_API_KEY: ${WAHA_API_KEY:-}
+      WAHA_SESSION: ${WAHA_SESSION:-}
+      WAHA_GROUP_NAME: ${WAHA_GROUP_NAME:-}
+      WAHA_GROUP_ID: ${WAHA_GROUP_ID:-}
+      WAHA_SENDER_NAME: ${WAHA_SENDER_NAME:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_API_KEY_PAID: ${GEMINI_API_KEY_PAID:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_CUSTOM_RULES: ${GEMINI_CUSTOM_RULES:-}
+
+volumes:
+  shopping_data:

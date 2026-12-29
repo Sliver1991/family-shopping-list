@@ -1,0 +1,16 @@
+.git/
+list2go/
+data/
+tests/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+debug.log
+*.log
+tray_webapp.py
+*.bat
+requirements-desktop.txt
+.venv/
+venv/

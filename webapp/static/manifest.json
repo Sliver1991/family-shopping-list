@@ -1,0 +1,17 @@
+{
+  "name": "Family Shopping List",
+  "short_name": "Shopping List",
+  "description": "Shared family shopping list with tags, photos, and bulk text parsing.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Cpath d='M52 58h88l-10 62H64L52 58zm0 0l-6-18H30' fill='none' stroke='%23fff' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='74' cy='144' r='10' fill='%23fff'/%3E%3Ccircle cx='124' cy='144' r='10' fill='%23fff'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

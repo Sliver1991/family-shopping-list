@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Family Shopping List</title>
+  <link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Cpath d='M16 20h34l-4 22H21L16 20zm0 0l-2-6H9' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='25' cy='49' r='3.5' fill='%23fff'/%3E%3Ccircle cx='42' cy='49' r='3.5' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="21" r="1"></circle>
+            <circle cx="20" cy="21" r="1"></circle>
+            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+          </svg>
+          <span class="brand-title">Shopping List</span>
+        </div>
+
+        <nav class="desktop-tabs" aria-label="Main navigation">
+          <button type="button" class="tab-btn active" data-tab="list">
+            <span>Shopping List</span>
+            <span class="tab-badge" id="desktop-list-badge">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="catalog">
+            <span>All Items</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="bulk">
+            <span>Bulk Add</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="log">
+            <span>Log</span>
+          </button>
+        </nav>
+
+        <div class="header-actions">
+          <span class="sync-status" id="sync-status" title="Live sync connecting..." aria-label="Sync status">
+            <span class="sync-dot" id="sync-dot"></span>
+          </span>
+          <button type="button" class="icon-btn" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- TAB 1: SHOPPING LIST -->
+      <section class="tab-panel active" id="panel-list" aria-label="Shopping List">
+        <form class="add-bar" id="quick-add-form" autocomplete="off">
+          <div class="input-ac-wrap">
+            <input
+              type="text"
+              id="quick-add-input"
+              class="text-input"
+              dir="auto"
+              placeholder="Add an item..."
+              aria-label="New shopping list item"
+              autocomplete="off"
+            >
+            <div class="ac-dropdown hidden" id="quick-add-ac" role="listbox"></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-plus" id="quick-add-btn" aria-label="Add item" title="Add item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        </form>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <button type="button" class="btn btn-outline btn-sm" id="list-filter-toggle" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+              </svg>
+              <span>Filter</span>
+              <span class="filter-count hidden" id="list-filter-count">0</span>
+            </button>
+            <span class="item-count" id="list-item-count">0 items</span>
+          </div>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="clear-list-btn" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+            <span>Clear List</span>
+          </button>
+        </div>
+
+        <div class="filter-panel hidden" id="list-filter-panel"></div>
+
+        <div class="items-list" id="shopping-list-container"></div>
+      </section>
+
+      <!-- TAB 2: ALL ITEMS (CATALOG) -->
+      <section class="tab-panel" id="panel-catalog" aria-label="All Items">
+        <form class="add-bar" id="catalog-search-form" autocomplete="off">
+          <div class="input-ac-wrap">
+            <input
+              type="text"
+              id="catalog-search-input"
+              class="text-input"
+              dir="auto"
+              placeholder="Search all items or add new..."
+              aria-label="Search or add catalog item"
+              autocomplete="off"
+            >
+          </div>
+          <button type="submit" class="btn btn-primary btn-plus hidden" id="catalog-create-btn" aria-label="Add new item to catalog" title="Add to catalog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        </form>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <button type="button" class="btn btn-outline btn-sm" id="catalog-filter-toggle" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+              </svg>
+              <span>Filter</span>
+              <span class="filter-count hidden" id="catalog-filter-count">0</span>
+            </button>
+            <span class="item-count" id="catalog-item-count">0 items</span>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="catalog-import-btn" title="Import items from ZIP or JSON">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>Import</span>
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" id="catalog-export-btn" title="Export all items and photos as ZIP">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Export</span>
+            </button>
+            <input type="file" id="catalog-import-input" accept=".zip,.json,application/zip,application/json" class="sr-only">
+          </div>
+        </div>
+
+        <div class="filter-panel hidden" id="catalog-filter-panel"></div>
+
+        <div class="items-list" id="catalog-list-container"></div>
+      </section>
+
+      <!-- TAB 3: BULK ADD -->
+      <section class="tab-panel" id="panel-bulk" aria-label="Bulk Add">
+        <div class="card bulk-card">
+          <div class="bulk-header">
+            <h2>Bulk Add Items</h2>
+            <p class="muted">
+              Separate items with commas or new lines. Optional quantities like
+              <code>milk x2</code>, <code>2x bread</code>, <code>חלב x2</code>, or <code>хлеб х3</code>
+              are parsed automatically. Items without a quantity stay blank.
+            </p>
+          </div>
+
+          <textarea
+            id="bulk-input"
+            class="bulk-textarea"
+            dir="auto"
+            rows="7"
+            placeholder="milk, bread x2&#10;eggs&#10;חלב x2, גבינה&#10;2х пастрома"
+          ></textarea>
+
+          <div class="bulk-preview hidden" id="bulk-preview">
+            <div class="bulk-preview-label">Preview (<span id="bulk-preview-count">0</span>)</div>
+            <div class="preview-chips" id="bulk-preview-chips"></div>
+          </div>
+
+          <div class="bulk-controls">
+            <label class="field-inline">
+              <span class="muted">If already on list:</span>
+              <select id="bulk-duplicate-mode" class="select-input">
+                <option value="skip">Skip existing</option>
+                <option value="increment">Increment quantity</option>
+              </select>
+            </label>
+
+            <label class="checkbox-label">
+              <input type="checkbox" id="bulk-clear-after" checked>
+              <span>Clear text after adding</span>
+            </label>
+          </div>
+
+          <div class="bulk-actions">
+            <button type="button" class="btn btn-primary" id="bulk-submit-btn">
+              Add to Shopping List
+            </button>
+          </div>
+
+          <div class="bulk-summary hidden" id="bulk-summary"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: CHANGE LOG -->
+      <section class="tab-panel" id="panel-log" aria-label="Change Log">
+        <div class="add-bar">
+          <div class="input-ac-wrap">
+            <input
+              type="text"
+              id="log-search-input"
+              class="text-input"
+              dir="auto"
+              placeholder="Filter log by item..."
+              aria-label="Filter change log by item"
+              autocomplete="off"
+            >
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <span class="item-count" id="log-count">0 entries</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm hidden" id="log-toggle-all-btn">
+            Expand all
+          </button>
+        </div>
+
+        <div class="log-list" id="log-list-container"></div>
+      </section>
+    </main>
+
+    <!-- MOBILE BOTTOM NAVIGATION -->
+    <nav class="mobile-tabs" aria-label="Mobile navigation">
+      <button type="button" class="mobile-tab-btn active" data-tab="list">
+        <span class="mobile-tab-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span class="mobile-badge" id="mobile-list-badge">0</span>
+        </span>
+        <span>List</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="catalog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7"></rect>
+          <rect x="14" y="3" width="7" height="7"></rect>
+          <rect x="14" y="14" width="7" height="7"></rect>
+          <rect x="3" y="14" width="7" height="7"></rect>
+        </svg>
+        <span>All Items</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="bulk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="12" y1="18" x2="12" y2="12"></line>
+          <line x1="9" y1="15" x2="15" y2="15"></line>
+        </svg>
+        <span>Bulk Add</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="log">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+        <span>Log</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- SHARED ITEM DETAILS MODAL -->
+  <div class="modal-backdrop hidden" id="item-modal" role="dialog" aria-modal="true" aria-labelledby="item-modal-name">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <input
+          type="text"
+          id="item-modal-name"
+          class="modal-title-input"
+          dir="auto"
+          aria-label="Item name"
+          placeholder="Item name"
+        >
+        <button type="button" class="icon-btn" id="item-translate-btn" title="Translate item name (RU↔HE, EN→HE)" aria-label="Translate item name">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 8l6 6"></path>
+            <path d="M4 14l6-6 2-3"></path>
+            <path d="M2 5h12"></path>
+            <path d="M7 2h1"></path>
+            <path d="M22 22l-5-10-5 10"></path>
+            <path d="M14 18h6"></path>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="item-modal-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="translation-bar hidden" id="item-translation-bar" aria-live="polite">
+        <div class="translation-main">
+          <span class="translation-lang" id="item-translation-lang"></span>
+          <span class="translation-text" id="item-translation-text" dir="auto"></span>
+        </div>
+        <div class="translation-actions">
+          <button type="button" class="btn btn-outline btn-xs" id="item-translation-apply">Use as name</button>
+          <button type="button" class="icon-btn icon-btn-sm" id="item-translation-dismiss" aria-label="Dismiss translation">×</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <!-- Tags (Gmail-style chips + autocomplete) -->
+        <div class="field-group">
+          <label class="field-label" for="tag-chip-input">Tags</label>
+          <div class="tag-chip-wrap">
+            <div class="tag-chip-box" id="tag-chip-box">
+              <div class="tag-chips-list" id="tag-chips-list"></div>
+              <input
+                type="text"
+                id="tag-chip-input"
+                class="tag-chip-input"
+                dir="auto"
+                placeholder="Type a tag, press comma..."
+                autocomplete="off"
+              >
+            </div>
+            <div class="ac-dropdown hidden" id="tag-ac-dropdown" role="listbox"></div>
+          </div>
+          <span class="field-hint">Type comma (<code>,</code>) or Enter to add a tag. Backspace removes the last one.</span>
+        </div>
+
+        <!-- Images -->
+        <div class="field-group">
+          <div class="field-label-row">
+            <label class="field-label">Photos</label>
+            <div class="photo-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="paste-image-btn" title="Upload image from clipboard">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                  <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+                </svg>
+                <span>From Clipboard</span>
+              </button>
+              <label class="btn btn-outline btn-sm upload-btn" for="image-file-input">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <span>Add Photos</span>
+              </label>
+            </div>
+            <input type="file" id="image-file-input" accept="image/*" multiple class="sr-only">
+          </div>
+
+          <div class="dropzone" id="image-dropzone">
+            <div class="image-grid" id="item-image-grid"></div>
+            <div class="dropzone-empty" id="dropzone-empty">
+              Drop photos here, paste, or tap "Add Photos"
+            </div>
+            <div class="upload-progress hidden" id="upload-progress">Uploading photos...</div>
+          </div>
+        </div>
+
+        <!-- Extra Info / Notes -->
+        <div class="field-group">
+          <label class="field-label" for="item-modal-notes">Extra Info</label>
+          <textarea
+            id="item-modal-notes"
+            class="notes-textarea"
+            dir="auto"
+            rows="4"
+            placeholder="Brand, size, store aisle, notes..."
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger-outline btn-sm" id="item-delete-permanent-btn">
+          Delete permanently
+        </button>
+        <div class="modal-footer-right">
+          <span class="save-indicator muted" id="item-save-indicator"></span>
+          <button type="button" class="btn btn-primary" id="item-modal-done-btn">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRMATION MODAL -->
+  <div class="modal-backdrop hidden" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="confirm-dialog">
+      <h3 id="confirm-title">Are you sure?</h3>
+      <p id="confirm-message" class="muted"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-outline" id="confirm-cancel-btn">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok-btn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN IMAGE LIGHTBOX -->
+  <div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer">
+    <button type="button" class="lightbox-btn lightbox-close" id="lightbox-close" aria-label="Close viewer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+    <button type="button" class="lightbox-btn lightbox-prev" id="lightbox-prev" aria-label="Previous image">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"></polyline>
+      </svg>
+    </button>
+    <img id="lightbox-img" src="" alt="Item photo">
+    <button type="button" class="lightbox-btn lightbox-next" id="lightbox-next" aria-label="Next image">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6"></polyline>
+      </svg>
+    </button>
+    <div class="lightbox-counter" id="lightbox-counter"></div>
+  </div>
+
+  <!-- TOASTS -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
