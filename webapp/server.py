@@ -31,6 +31,12 @@ from webapp.images import (
     save_uploaded_image,
 )
 from webapp.parser import collapse_parsed_items, parse_web_items_text
+from webapp.settings import (
+    get_public_settings,
+    get_translation_rules,
+    save_config_section,
+    save_translation_rules,
+)
 from webapp.translator import translate_item_name
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -108,6 +114,44 @@ class TranslateBody(BaseModel):
     text: str = ""
 
 
+class WahaConfigUpdateBody(BaseModel):
+    enabled: bool | None = None
+    listener_enabled: bool | None = None
+    base_url: str | None = None
+    session: str | None = None
+    group_name: str | None = None
+    group_id: str | None = None
+    sender_names: list[str] | None = None
+    sender_ids: list[str] | None = None
+    timeout: float | None = None
+    poll_interval_seconds: float | None = None
+    api_key: str | None = None
+    clear_api_key: bool = False
+
+
+class GeminiConfigUpdateBody(BaseModel):
+    model: str | None = None
+    custom_rules: str | None = None
+    free_api_key: str | None = None
+    clear_free_api_key: bool = False
+    paid_api_key: str | None = None
+    clear_paid_api_key: bool = False
+
+
+class SettingsConfigBody(BaseModel):
+    waha: WahaConfigUpdateBody | None = None
+    gemini: GeminiConfigUpdateBody | None = None
+
+
+class TranslationRuleBody(BaseModel):
+    source: str
+    target: str
+
+
+class SettingsLanguagesBody(BaseModel):
+    translations: list[TranslationRuleBody]
+
+
 def create_app(
     data_dir: Path | str | None = None,
     *,
@@ -122,6 +166,7 @@ def create_app(
     expected_token = (access_token or "").strip() or None
 
     app = FastAPI(title="Family Shopping List", docs_url="/api/docs", redoc_url=None)
+    app.state.data_dir = resolved_data
     app.state.store = store
     app.state.uploads_dir = uploads_dir
     app.state.access_token = expected_token
@@ -137,7 +182,47 @@ def create_app(
 
     @app.get("/api/state")
     async def get_state() -> dict[str, Any]:
-        return store.get_state()
+        payload = store.get_state()
+        payload["translations"] = get_translation_rules(resolved_data)
+        return payload
+
+    # ------------------------------------------------------------------
+    # Settings (Config & Translation Languages)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/settings")
+    async def get_settings() -> dict[str, Any]:
+        return get_public_settings(
+            resolved_data,
+            access_token_active=bool(expected_token),
+        )
+
+    @app.put("/api/settings/config")
+    async def update_settings_config(body: SettingsConfigBody) -> dict[str, Any]:
+        try:
+            save_config_section(resolved_data, body.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await hub.broadcast_state_changed()
+        return get_public_settings(
+            resolved_data,
+            access_token_active=bool(expected_token),
+        )
+
+    @app.put("/api/settings/languages")
+    async def update_settings_languages(body: SettingsLanguagesBody) -> dict[str, Any]:
+        try:
+            save_translation_rules(
+                resolved_data,
+                [rule.model_dump() for rule in body.translations],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await hub.broadcast_state_changed()
+        return get_public_settings(
+            resolved_data,
+            access_token_active=bool(expected_token),
+        )
 
     # ------------------------------------------------------------------
     # Tab 1: Active Shopping List
@@ -486,7 +571,10 @@ def create_app(
     @app.post("/api/translate")
     async def translate_name(body: TranslateBody) -> dict[str, str]:
         try:
-            return await translate_item_name(body.text)
+            return await translate_item_name(
+                body.text,
+                rules=get_translation_rules(resolved_data),
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

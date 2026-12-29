@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
 import httpx
 
+from webapp.settings import load_effective_settings, parse_bool
 from webapp.vendor.whatsapp_notifier import NotificationConfig, update_waha_group_description
 
 WAHA_CONFIG_FILENAME = "waha.json"
@@ -28,16 +27,7 @@ class WahaGroupSyncConfig:
     group_id: str = ""
 
 
-def _parse_bool(value: object, default: bool = True) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lower = value.strip().lower()
-        if lower in ("0", "false", "no", "off"):
-            return False
-        if lower in ("1", "true", "yes", "on"):
-            return True
-    return default
+_parse_bool = parse_bool
 
 
 def load_waha_sync_config(
@@ -46,68 +36,29 @@ def load_waha_sync_config(
     group_name_override: str | None = None,
     disabled: bool = False,
 ) -> WahaGroupSyncConfig | None:
-    """Load WAHA group sync settings from `<data_dir>/waha.json` and env overrides."""
+    """Load WAHA group sync settings from `<data_dir>/config.json`, legacy `waha.json`, and env vars."""
     if disabled:
         return None
 
-    cfg_path = Path(data_dir) / WAHA_CONFIG_FILENAME
-    raw: dict[str, object] = {}
-    has_file = cfg_path.is_file()
-    if has_file:
-        try:
-            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                raw = loaded
-        except (OSError, json.JSONDecodeError):
-            return None
-
-    env_group_name = os.environ.get("WAHA_GROUP_NAME", "").strip()
-    env_group_id = os.environ.get("WAHA_GROUP_ID", "").strip()
-    if not has_file and not env_group_name and not env_group_id and not group_name_override:
+    eff = load_effective_settings(Path(data_dir))
+    w = eff["waha"]
+    if not eff["has_any_waha_source"] and not group_name_override:
+        return None
+    if not w["enabled"]:
         return None
 
-    env_enabled = os.environ.get("WAHA_ENABLED", "").strip()
-    enabled = _parse_bool(env_enabled, _parse_bool(raw.get("enabled"), True)) if env_enabled else _parse_bool(raw.get("enabled"), True)
-    if not enabled:
-        return None
-
-    base_url = (
-        os.environ.get("WAHA_BASE_URL")
-        or str(raw.get("base_url") or "http://127.0.0.1:3000")
-    ).strip().rstrip("/")
-    api_key = (
-        os.environ.get("WAHA_API_KEY")
-        if "WAHA_API_KEY" in os.environ
-        else str(raw.get("api_key") or "")
-    ).strip()
-    session = (
-        os.environ.get("WAHA_SESSION")
-        or str(raw.get("session") or "default")
-    ).strip()
-
-    group_name = (
-        (group_name_override or "").strip()
-        or env_group_name
-        or str(raw.get("group_name") or "").strip()
-    )
-    group_id = env_group_id or str(raw.get("group_id") or "").strip()
-
+    group_name = (group_name_override or "").strip() or w["group_name"]
+    group_id = w["group_id"]
     if not group_name and not group_id:
         return None
-
-    raw_timeout = raw.get("timeout", 15.0)
-    try:
-        timeout = float(raw_timeout) if raw_timeout else 15.0
-    except (TypeError, ValueError):
-        timeout = 15.0
 
     notif = NotificationConfig(
         enabled=True,
         provider="waha",
-        base_url=base_url,
-        api_key=api_key,
-        session=session,
-        timeout=timeout,
+        base_url=w["base_url"],
+        api_key=w["api_key"],
+        session=w["session"],
+        timeout=w["timeout"],
     )
     return WahaGroupSyncConfig(
         enabled=True,

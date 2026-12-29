@@ -9,7 +9,8 @@ A self-hosted, mobile-friendly **Progressive Web App (PWA)** for sharing a house
 - **Bulk Add** — Paste comma- or newline-separated lists with inline quantity multipliers (`milk x2`, `2x bread`, `חלב x2`, `хлеб х3`) and live preview.
 - **Change Log** — Tracks item additions, renames, note updates, tag edits, photo changes, and deletions.
 - **Live Sync** — WebSocket broadcasts keep all open phones and browsers updated automatically.
-- **Multilingual Translation** — Built-in item name translation (`RU ↔ HE`, `EN → HE`).
+- **Settings Menu** — Header gear modal with a **Config** tab (live-reloaded WAHA group sync, multi-contact message listener, and Gemini parser settings with masked secret handling) and a **Languages** tab (configurable translation rules with searchable dropdowns, add/edit/delete, and duplicate-source prevention).
+- **Multilingual Translation** — Configurable item name translation (defaults to `Eng → He`, `He → Ru`, `Ru → He`) with automatic script and multi-language detection.
 - **Optional Access Gate** — Protect public deployments behind a secret `/k/<ACCESS_TOKEN>` link that issues an `HttpOnly` session cookie while returning `404` to unauthenticated external requests.
 - **Optional WhatsApp + Gemini Ingestion** — Pair with a [WAHA](https://waha.devlike.pro/) instance to sync public tunnel links to a group description and parse incoming shopping messages from a specific sender using Gemini structured JSON output (with free-tier → paid-key fallback).
 - **Cloudflare Tunnel & Windows System Tray** — Run locally with automatic Cloudflare Quick/Named Tunnels or via an invisible PyQt6 Windows system-tray supervisor with auto-restart and logon auto-start.
@@ -107,12 +108,14 @@ python tray_webapp.py --uninstall-autostart
 
 ## Configuration & Optional WAHA + Gemini Integration
 
-All settings can be passed as environment variables (see [`.env.example`](.env.example)).
+You can configure WAHA, Gemini, and translation rules directly inside the web app via **Settings** (gear icon in the header). Changes are saved atomically to `data/config.json` and take effect live without restarting the server. API keys are masked in the UI (`Configured in config` / `From env`).
+
+Environment variables can still be passed for container/cloud deployments (see [`.env.example`](.env.example)).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `8765` (CLI) / `8000` (Docker) | HTTP bind port |
-| `DATA_DIR` | `./data` (`/data` in Docker) | Directory for `shopping.db` and `uploads/` |
+| `DATA_DIR` | `./data` (`/data` in Docker) | Directory for `shopping.db`, `config.json`, and `uploads/` |
 | `ACCESS_TOKEN` | _(empty)_ | Secret token for `/k/<token>` cookie gate |
 | `CLOUDFLARE_TUNNEL_TOKEN` | _(empty)_ | Token for `--tunnel named` |
 | `WAHA_ENABLED` | `false` | Enable WAHA group description sync |
@@ -121,13 +124,13 @@ All settings can be passed as environment variables (see [`.env.example`](.env.e
 | `WAHA_API_KEY` | _(empty)_ | WAHA API key |
 | `WAHA_SESSION` | `default` | WAHA session name |
 | `WAHA_GROUP_NAME` / `WAHA_GROUP_ID` | _(empty)_ | Target WhatsApp group |
-| `WAHA_SENDER_NAME` | _(empty)_ | Contact display name/pushname to watch (required unless `sender_ids` is set in `data/waha.json`) |
+| `WAHA_SENDER_NAMES` | _(empty)_ | Comma-separated contact display names/pushnames to follow (`WAHA_SENDER_NAME` is still supported) |
 | `GEMINI_API_KEY` | _(empty)_ | Primary Gemini API key (free tier) |
 | `GEMINI_API_KEY_PAID` | _(empty)_ | Optional fallback Gemini key on rate-limit/overload |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name |
 | `GEMINI_CUSTOM_RULES` | _(empty)_ | Optional extra household rules appended to the Gemini prompt |
 
-You can also place a `waha.json` file inside `DATA_DIR` with keys: `enabled`, `listener_enabled`, `base_url`, `api_key`, `session`, `group_name`, `group_id`, `sender_name`, `sender_ids`, `poll_interval_seconds`, `gemini_model`, and `gemini_custom_rules`.
+Existing `data/waha.json` files are migrated automatically into Settings (and remain supported for backward compatibility). When saved through the Settings menu, unified configuration is stored in `data/config.json` under `waha`, `gemini`, and `translations`.
 
 ---
 
@@ -140,7 +143,8 @@ webapp/
   db.py              # SQLite WAL persistence layer
   images.py          # Image upload validation & WebP optimization wrapper
   parser.py          # Bulk text & inline quantity parser
-  translator.py      # Multilingual item name translation wrapper
+  settings.py        # Unified config.json store, secret masking & language catalog
+  translator.py      # Dynamic multilingual item name translation wrapper
   gemini_parser.py   # Optional Gemini structured JSON message parser
   waha_sync.py       # Optional WAHA group description sync
   waha_listener.py   # Optional WAHA incoming message poller

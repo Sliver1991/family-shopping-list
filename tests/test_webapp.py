@@ -323,20 +323,41 @@ def test_translate_item_name_with_mock_transport() -> None:
 
     async def _run() -> None:
         ru_res = await translate_item_name("хлеб", transport=transport)
-        assert ru_res == {"original": "хлеб", "translated": "לחם", "source_lang": "ru", "target_lang": "he"}
+        assert ru_res == {
+            "original": "хлеб",
+            "translated": "לחם",
+            "source_lang": "ru",
+            "target_lang": "he",
+            "source_short": "Ru",
+            "target_short": "He",
+        }
 
         he_res = await translate_item_name("חלב", transport=transport)
-        assert he_res == {"original": "חלב", "translated": "молоко", "source_lang": "he", "target_lang": "ru"}
+        assert he_res == {
+            "original": "חלב",
+            "translated": "молоко",
+            "source_lang": "he",
+            "target_lang": "ru",
+            "source_short": "He",
+            "target_short": "Ru",
+        }
 
         en_res = await translate_item_name("Bread", transport=transport)
-        assert en_res == {"original": "Bread", "translated": "לחם", "source_lang": "en", "target_lang": "he"}
+        assert en_res == {
+            "original": "Bread",
+            "translated": "לחם",
+            "source_lang": "en",
+            "target_lang": "he",
+            "source_short": "Eng",
+            "target_short": "He",
+        }
 
     asyncio.run(_run())
     assert seen_params == [("ru", "he"), ("he", "ru"), ("en", "he")]
 
 
 def test_translate_api_endpoint_mocked(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_translate(text: str) -> dict[str, str]:
+    async def fake_translate(text: str, **_kwargs) -> dict[str, str]:
         cleaned = text.strip()
         if not cleaned:
             raise ValueError("Text cannot be empty.")

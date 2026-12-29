@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Sequence
+from typing import Any, Awaitable, Callable
 
 import httpx
 
+from webapp.gemini_parser import DEFAULT_GEMINI_MODEL, parse_grocery_message
+from webapp.settings import load_effective_settings
 from webapp.vendor.json_io import atomic_write_json, read_json
 from webapp.vendor.whatsapp_notifier import (
     NotificationConfig,
@@ -19,9 +19,7 @@ from webapp.vendor.whatsapp_notifier import (
     get_waha_group,
     list_waha_chat_messages,
 )
-
-from webapp.gemini_parser import DEFAULT_GEMINI_MODEL, parse_grocery_message
-from webapp.waha_sync import WAHA_CONFIG_FILENAME, _parse_bool, _wait_or_stop
+from webapp.waha_sync import _wait_or_stop
 
 LISTENER_STATE_FILENAME = "waha_listener_state.json"
 MAX_PROCESSED_IDS = 200
@@ -30,17 +28,41 @@ MAX_MESSAGE_RETRIES = 3
 
 @dataclass(frozen=True)
 class WahaListenerConfig:
-    """Configuration for polling a WAHA group for messages from a specific sender."""
+    """Configuration for polling a WAHA group for messages from one or more contacts."""
 
     enabled: bool
     notification: NotificationConfig
     group_name: str
     group_id: str = ""
     sender_name: str = ""
+    sender_names: tuple[str, ...] = ()
     sender_ids: tuple[str, ...] = ()
     poll_interval_seconds: float = 5.0
     gemini_model: str = DEFAULT_GEMINI_MODEL
     gemini_custom_rules: str = ""
+    gemini_free_api_key: str = ""
+    gemini_paid_api_key: str = ""
+
+    def effective_sender_names(self) -> tuple[str, ...]:
+        names: list[str] = []
+        seen: set[str] = set()
+        for raw in (*self.sender_names, self.sender_name):
+            cleaned = (raw or "").strip()
+            if not cleaned:
+                continue
+            key = cleaned.casefold()
+            if key not in seen:
+                seen.add(key)
+                names.append(cleaned)
+        return tuple(names)
+
+    def sender_label(self) -> str:
+        names = self.effective_sender_names()
+        if names:
+            return ", ".join(names)
+        if self.sender_ids:
+            return ", ".join(self.sender_ids)
+        return ""
 
 
 def load_waha_listener_config(
@@ -49,107 +71,49 @@ def load_waha_listener_config(
     group_name_override: str | None = None,
     disabled: bool = False,
 ) -> WahaListenerConfig | None:
-    """Load WAHA listener settings from `<data_dir>/waha.json` and env overrides."""
+    """Load WAHA listener settings from `<data_dir>/config.json`, legacy `waha.json`, and env vars."""
     if disabled:
         return None
 
-    cfg_path = Path(data_dir) / WAHA_CONFIG_FILENAME
-    raw: dict[str, Any] = {}
-    has_file = cfg_path.is_file()
-    if has_file:
-        try:
-            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                raw = loaded
-        except (OSError, json.JSONDecodeError):
-            return None
-
-    env_group_name = os.environ.get("WAHA_GROUP_NAME", "").strip()
-    env_group_id = os.environ.get("WAHA_GROUP_ID", "").strip()
-    if not has_file and not env_group_name and not env_group_id and not group_name_override:
+    eff = load_effective_settings(Path(data_dir))
+    w = eff["waha"]
+    g = eff["gemini"]
+    if not eff["has_any_waha_source"] and not group_name_override:
+        return None
+    if not w["listener_enabled"]:
         return None
 
-    if "WAHA_LISTENER_ENABLED" in os.environ:
-        enabled = _parse_bool(os.environ.get("WAHA_LISTENER_ENABLED"), True)
-    else:
-        enabled = _parse_bool(raw.get("listener_enabled"), True)
-    if not enabled:
-        return None
-
-    base_url = (
-        os.environ.get("WAHA_BASE_URL")
-        or str(raw.get("base_url") or "http://127.0.0.1:3000")
-    ).strip().rstrip("/")
-    api_key = (
-        os.environ.get("WAHA_API_KEY")
-        if "WAHA_API_KEY" in os.environ
-        else str(raw.get("api_key") or "")
-    ).strip()
-    session = (
-        os.environ.get("WAHA_SESSION")
-        or str(raw.get("session") or "default")
-    ).strip()
-    group_name = (
-        (group_name_override or "").strip()
-        or env_group_name
-        or str(raw.get("group_name") or "").strip()
-    )
-    group_id = env_group_id or str(raw.get("group_id") or "").strip()
+    group_name = (group_name_override or "").strip() or w["group_name"]
+    group_id = w["group_id"]
     if not group_name and not group_id:
         return None
 
-    sender_name = (
-        os.environ.get("WAHA_SENDER_NAME")
-        or str(raw.get("sender_name") or "")
-    ).strip()
-
-    raw_sender_ids = raw.get("sender_ids")
-    sender_ids: list[str] = []
-    if isinstance(raw_sender_ids, list):
-        sender_ids = [str(s).strip() for s in raw_sender_ids if str(s).strip()]
-
-    if not sender_name and not sender_ids:
+    sender_names = tuple(w["sender_names"])
+    sender_ids = tuple(w["sender_ids"])
+    if not sender_names and not sender_ids:
         return None
-
-    raw_poll = raw.get("poll_interval_seconds", 5.0)
-    try:
-        poll_interval = max(2.0, float(raw_poll))
-    except (TypeError, ValueError):
-        poll_interval = 5.0
-
-    gemini_model = (
-        os.environ.get("GEMINI_MODEL")
-        or str(raw.get("gemini_model") or DEFAULT_GEMINI_MODEL)
-    ).strip()
-    gemini_custom_rules = (
-        os.environ.get("GEMINI_CUSTOM_RULES")
-        or str(raw.get("gemini_custom_rules") or "")
-    ).strip()
-
-    raw_timeout = raw.get("timeout", 15.0)
-    try:
-        timeout = float(raw_timeout) if raw_timeout else 15.0
-    except (TypeError, ValueError):
-        timeout = 15.0
 
     notif = NotificationConfig(
         enabled=True,
         provider="waha",
-        base_url=base_url,
-        api_key=api_key,
-        session=session,
-        timeout=timeout,
+        base_url=w["base_url"],
+        api_key=w["api_key"],
+        session=w["session"],
+        timeout=w["timeout"],
     )
     return WahaListenerConfig(
         enabled=True,
         notification=notif,
         group_name=group_name,
         group_id=group_id,
-        sender_name=sender_name,
-        sender_ids=tuple(sender_ids),
-        poll_interval_seconds=poll_interval,
-        gemini_model=gemini_model,
-        gemini_custom_rules=gemini_custom_rules,
+        sender_name=", ".join(sender_names),
+        sender_names=sender_names,
+        sender_ids=sender_ids,
+        poll_interval_seconds=w["poll_interval_seconds"],
+        gemini_model=g["model"],
+        gemini_custom_rules=g["custom_rules"],
+        gemini_free_api_key=g["free_api_key"],
+        gemini_paid_api_key=g["paid_api_key"],
     )
 
 
@@ -172,7 +136,7 @@ async def resolve_group_and_sender(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[str, set[str]] | None:
-    """Resolve the target group ID and all WhatsApp JID/LID identifiers for `cfg.sender_name`."""
+    """Resolve the target group ID and all WhatsApp JID/LID identifiers for configured contacts."""
     group_id = cfg.group_id
     if not group_id:
         ok, found = await find_waha_group_id(cfg.notification, cfg.group_name, transport=transport)
@@ -180,25 +144,22 @@ async def resolve_group_and_sender(
             return None
         group_id = found
 
-    if cfg.sender_ids:
-        expanded: set[str] = set()
-        for sid in cfg.sender_ids:
-            expanded.update(_expand_jid_variants(sid))
-        return (group_id, expanded)
+    matched_ids: set[str] = set()
+    for sid in cfg.sender_ids:
+        matched_ids.update(_expand_jid_variants(sid))
 
-    target_name = cfg.sender_name.strip().casefold()
-    if not target_name:
-        return None
+    target_names = {name.casefold() for name in cfg.effective_sender_names()}
+    if not target_names:
+        return (group_id, matched_ids) if matched_ids else None
 
     ok, group_data = await get_waha_group(cfg.notification, group_id, transport=transport)
     if not ok or not isinstance(group_data, dict):
-        return None
+        return (group_id, matched_ids) if matched_ids else None
 
     participants = group_data.get("participants")
     if not isinstance(participants, list):
-        return None
+        return (group_id, matched_ids) if matched_ids else None
 
-    matched_ids: set[str] = set()
     for part in participants:
         if not isinstance(part, dict):
             continue
@@ -214,7 +175,7 @@ async def resolve_group_and_sender(
 
         c_name = str(contact.get("name") or "").strip().casefold()
         c_push = str(contact.get("pushname") or contact.get("pushName") or "").strip().casefold()
-        if target_name in (c_name, c_push):
+        if c_name in target_names or c_push in target_names:
             matched_ids.update(_expand_jid_variants(raw_id))
             matched_ids.update(_expand_jid_variants(phone_pn))
             matched_ids.update(_expand_jid_variants(str(contact.get("id") or "")))
@@ -299,12 +260,13 @@ async def poll_once(
         return 0
 
     # First run: seed watermark with existing history so old messages aren't imported
+    sender_desc = cfg.sender_label()
     if not has_state:
         max_ts = max((int(m.get("timestamp") or 0) for m in msgs), default=0)
         seed_ids = [str(m.get("id") or "") for m in msgs if m.get("id")]
         _save_state(state_path, max_ts, seed_ids)
         log(
-            f"[WAHA-Listener] Watching '{cfg.group_name}' for new messages from '{cfg.sender_name}'."
+            f"[WAHA-Listener] Watching '{cfg.group_name or cfg.group_id}' for new messages from '{sender_desc}'."
         )
         return 0
 
@@ -350,6 +312,10 @@ async def poll_once(
             }
             if cfg.gemini_custom_rules:
                 parser_kwargs["custom_rules"] = cfg.gemini_custom_rules
+            if cfg.gemini_free_api_key:
+                parser_kwargs["free_api_key"] = cfg.gemini_free_api_key
+            if cfg.gemini_paid_api_key:
+                parser_kwargs["paid_api_key"] = cfg.gemini_paid_api_key
             parsed_items = await parser_fn(
                 body,
                 catalog_names,
@@ -365,14 +331,14 @@ async def poll_once(
                     outcome = resp.json()
                 summary = outcome.get("summary") or {}
                 log(
-                    f"[WAHA-Listener] Parsed {len(parsed_items)} item(s) from {cfg.sender_name} → "
+                    f"[WAHA-Listener] Parsed {len(parsed_items)} item(s) from {sender_desc} → "
                     f"+{summary.get('added', 0)} added, "
                     f"^{summary.get('updated', 0)} updated, "
                     f"{summary.get('notes_merged', 0)} notes merged"
                 )
                 imported_count += 1
             else:
-                log(f"[WAHA-Listener] Ignored non-shopping message from {cfg.sender_name}.")
+                log(f"[WAHA-Listener] Ignored non-shopping message from {sender_desc}.")
 
             retries.pop(msg_id, None)
             processed_ids.append(msg_id)
@@ -399,6 +365,18 @@ async def poll_once(
     return imported_count
 
 
+def _cfg_fingerprint(cfg: WahaListenerConfig) -> tuple[Any, ...]:
+    return (
+        cfg.notification.base_url,
+        cfg.notification.session,
+        cfg.notification.api_key,
+        cfg.group_name,
+        cfg.group_id,
+        cfg.effective_sender_names(),
+        cfg.sender_ids,
+    )
+
+
 async def run_waha_message_listener(
     *,
     data_dir: Path,
@@ -412,26 +390,44 @@ async def run_waha_message_listener(
     waha_transport: httpx.AsyncBaseTransport | None = None,
     api_transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
-    """Continuously poll WAHA for new shopping messages from the configured sender."""
-    cfg = load_waha_listener_config(
-        data_dir,
-        group_name_override=group_name_override,
-        disabled=disabled,
-    )
-    if cfg is None:
+    """Continuously poll WAHA for new shopping messages, reloading Settings live on each cycle."""
+    if disabled:
         return
 
     group_id = ""
     sender_ids: set[str] = set()
+    last_fp: tuple[Any, ...] | None = None
     retry_counts: dict[str, int] = {}
 
     while stop_event is None or not stop_event.is_set():
+        cfg = load_waha_listener_config(
+            data_dir,
+            group_name_override=group_name_override,
+            disabled=disabled,
+        )
+        if cfg is None:
+            if last_fp is not None:
+                log("[WAHA-Listener] Disabled or incomplete settings; pausing listener.")
+                group_id = ""
+                sender_ids = set()
+                last_fp = None
+            if await _wait_or_stop(5.0, stop_event):
+                return
+            continue
+
+        fp = _cfg_fingerprint(cfg)
+        if last_fp is not None and fp != last_fp:
+            log("[WAHA-Listener] Config updated; re-resolving group and contacts...")
+            group_id = ""
+            sender_ids = set()
+        last_fp = fp
+
         if not group_id or not sender_ids:
             resolved = await resolve_group_and_sender(cfg, transport=waha_transport)
             if resolved is None:
                 log(
-                    f"[WAHA-Listener] Waiting for WAHA group '{cfg.group_name}' "
-                    f"and sender '{cfg.sender_name}'..."
+                    f"[WAHA-Listener] Waiting for WAHA group '{cfg.group_name or cfg.group_id}' "
+                    f"and contact(s) '{cfg.sender_label()}'..."
                 )
                 if await _wait_or_stop(10.0, stop_event):
                     return

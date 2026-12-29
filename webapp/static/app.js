@@ -6,6 +6,15 @@ const state = {
   allItems: [],
   tags: [],
   logs: [],
+  translations: [],
+  languages: [],
+  settingsConfig: null,
+  settingsOpen: false,
+  settingsTab: "config",
+  settingsSenders: [],
+  settingsClearSecrets: { waha_api_key: false, gemini_free_key: false, gemini_paid_key: false },
+  editingLangIndex: -1,
+  langDraft: null,
   logSearch: "",
   expandedLogGroups: new Set(),
   listFilterOpen: false,
@@ -111,6 +120,43 @@ function initEls() {
     lightboxNext: $("lightbox-next"),
     lightboxCounter: $("lightbox-counter"),
     toastContainer: $("toast-container"),
+    settingsBtn: $("settings-btn"),
+    settingsModal: $("settings-modal"),
+    settingsModalClose: $("settings-modal-close"),
+    settingsCancelBtn: $("settings-cancel-btn"),
+    settingsSaveConfigBtn: $("settings-save-config-btn"),
+    settingsSaveIndicator: $("settings-save-indicator"),
+    settingsTabConfig: $("settings-tab-config"),
+    settingsTabLanguages: $("settings-tab-languages"),
+    settingsPanelConfig: $("settings-panel-config"),
+    settingsPanelLanguages: $("settings-panel-languages"),
+    cfgWahaEnabled: $("cfg-waha-enabled"),
+    cfgWahaBaseUrl: $("cfg-waha-base-url"),
+    cfgWahaSession: $("cfg-waha-session"),
+    cfgWahaGroupName: $("cfg-waha-group-name"),
+    cfgWahaGroupId: $("cfg-waha-group-id"),
+    cfgWahaApiKey: $("cfg-waha-api-key"),
+    cfgWahaApiKeyStatus: $("cfg-waha-api-key-status"),
+    cfgWahaApiKeyClear: $("cfg-waha-api-key-clear"),
+    cfgWahaTimeout: $("cfg-waha-timeout"),
+    cfgWahaListenerEnabled: $("cfg-waha-listener-enabled"),
+    cfgSendersBox: $("cfg-senders-box"),
+    cfgSendersList: $("cfg-senders-list"),
+    cfgSendersInput: $("cfg-senders-input"),
+    cfgWahaSenderIds: $("cfg-waha-sender-ids"),
+    cfgWahaPollInterval: $("cfg-waha-poll-interval"),
+    cfgGeminiModel: $("cfg-gemini-model"),
+    cfgGeminiCustomRules: $("cfg-gemini-custom-rules"),
+    cfgGeminiFreeKey: $("cfg-gemini-free-key"),
+    cfgGeminiFreeKeyStatus: $("cfg-gemini-free-key-status"),
+    cfgGeminiFreeKeyClear: $("cfg-gemini-free-key-clear"),
+    cfgGeminiPaidKey: $("cfg-gemini-paid-key"),
+    cfgGeminiPaidKeyStatus: $("cfg-gemini-paid-key-status"),
+    cfgGeminiPaidKeyClear: $("cfg-gemini-paid-key-clear"),
+    cfgRuntimePath: $("cfg-runtime-path"),
+    langRulesList: $("lang-rules-list"),
+    langDraftContainer: $("lang-draft-container"),
+    langAddBtn: $("lang-add-btn"),
   });
 }
 
@@ -231,10 +277,22 @@ async function refreshState() {
     state.allItems = sortByName(data.all_items || []);
     state.tags = data.tags || [];
     state.logs = data.logs || [];
+    if (Array.isArray(data.translations)) {
+      state.translations = data.translations;
+      updateTranslateButtonTooltip();
+    }
     pruneStaleFilterTags(state.listFilterTags);
     pruneStaleFilterTags(state.catalogFilterTags);
     renderAll();
     syncOpenModalIfNeeded();
+    if (
+      state.settingsOpen &&
+      state.settingsTab === "languages" &&
+      state.editingLangIndex === -1 &&
+      !state.langDraft
+    ) {
+      renderLanguageRules();
+    }
   } catch (err) {
     showToast(err.message || "Failed to load data", true);
   }
@@ -1396,7 +1454,9 @@ async function translateActiveItemName() {
       return;
     }
     state.lastTranslation = res.translated;
-    els.itemTranslationLang.textContent = `${res.source_lang.toUpperCase()} → ${res.target_lang.toUpperCase()}`;
+    const srcLabel = res.source_short || res.source_lang.toUpperCase();
+    const dstLabel = res.target_short || res.target_lang.toUpperCase();
+    els.itemTranslationLang.textContent = `${srcLabel} → ${dstLabel}`;
     els.itemTranslationText.textContent = res.translated;
     els.itemTranslationBar.classList.remove("hidden");
   } catch (err) {
@@ -1660,6 +1720,590 @@ function stepLightbox(delta) {
   if (len <= 1) return;
   state.lightboxIndex = (state.lightboxIndex + delta + len) % len;
   updateLightbox();
+}
+
+// ---------------------------------------------------------------------------
+// Settings Modal (Config + Languages)
+// ---------------------------------------------------------------------------
+
+function getLangInfo(code) {
+  const target = (code || "").toLowerCase();
+  return state.languages.find((l) => l.code.toLowerCase() === target) || null;
+}
+
+function langShort(code) {
+  const info = getLangInfo(code);
+  return info ? info.short : (code || "").toUpperCase();
+}
+
+function langName(code) {
+  const info = getLangInfo(code);
+  return info ? info.name : code;
+}
+
+function updateTranslateButtonTooltip() {
+  if (!els.itemTranslateBtn) return;
+  if (!state.translations || state.translations.length === 0) {
+    els.itemTranslateBtn.title = "Translate item name (configure rules in Settings → Languages)";
+    return;
+  }
+  const summary = state.translations
+    .map((r) => `${langShort(r.source)}→${langShort(r.target)}`)
+    .join(", ");
+  els.itemTranslateBtn.title = `Translate item name (${summary})`;
+}
+
+function applySecretStatus(statusEl, clearBtnEl, statusObj, isClearing) {
+  const inFile = Boolean(statusObj && statusObj.configured_in_file);
+  const inEnv = Boolean(statusObj && statusObj.configured_in_env);
+  if (isClearing) {
+    statusEl.textContent = "Will clear";
+    statusEl.className = "secret-status clearing";
+    clearBtnEl.textContent = "Undo";
+    clearBtnEl.classList.remove("hidden");
+    return;
+  }
+  if (inFile && inEnv) {
+    statusEl.textContent = "Saved + env";
+    statusEl.className = "secret-status active";
+    clearBtnEl.textContent = "Clear";
+    clearBtnEl.classList.remove("hidden");
+  } else if (inFile) {
+    statusEl.textContent = "Saved in config";
+    statusEl.className = "secret-status active";
+    clearBtnEl.textContent = "Clear";
+    clearBtnEl.classList.remove("hidden");
+  } else if (inEnv) {
+    statusEl.textContent = "From env";
+    statusEl.className = "secret-status active";
+    clearBtnEl.classList.add("hidden");
+  } else {
+    statusEl.textContent = "Not set";
+    statusEl.className = "secret-status";
+    clearBtnEl.classList.add("hidden");
+  }
+}
+
+function renderSenderChips() {
+  els.cfgSendersList.innerHTML = "";
+  state.settingsSenders.forEach((name, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "tag-chip";
+
+    const text = document.createElement("span");
+    text.className = "tag-chip-text";
+    text.dir = "auto";
+    text.textContent = name;
+    chip.appendChild(text);
+
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "tag-chip-remove";
+    rm.setAttribute("aria-label", `Remove contact ${name}`);
+    rm.textContent = "×";
+    rm.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.settingsSenders.splice(idx, 1);
+      renderSenderChips();
+    });
+    chip.appendChild(rm);
+
+    els.cfgSendersList.appendChild(chip);
+  });
+}
+
+function commitSenderTokens(rawText) {
+  const parts = String(rawText).split(",");
+  let changed = false;
+  const existing = new Set(state.settingsSenders.map(norm));
+  for (const part of parts) {
+    const cleaned = part.trim();
+    if (!cleaned) continue;
+    const key = norm(cleaned);
+    if (existing.has(key)) continue;
+    state.settingsSenders.push(cleaned);
+    existing.add(key);
+    changed = true;
+  }
+  if (changed) renderSenderChips();
+}
+
+function populateSettingsUI(data) {
+  state.settingsConfig = data.config;
+  state.translations = Array.isArray(data.translations) ? data.translations : [];
+  state.languages = Array.isArray(data.languages) ? data.languages : [];
+  state.settingsClearSecrets = { waha_api_key: false, gemini_free_key: false, gemini_paid_key: false };
+
+  const w = data.config.waha;
+  const g = data.config.gemini;
+
+  els.cfgWahaEnabled.checked = Boolean(w.enabled);
+  els.cfgWahaBaseUrl.value = w.base_url || "";
+  els.cfgWahaSession.value = w.session || "";
+  els.cfgWahaGroupName.value = w.group_name || "";
+  els.cfgWahaGroupId.value = w.group_id || "";
+  els.cfgWahaApiKey.value = "";
+  els.cfgWahaTimeout.value = String(w.timeout ?? 15);
+  els.cfgWahaListenerEnabled.checked = Boolean(w.listener_enabled);
+  state.settingsSenders = Array.isArray(w.sender_names) ? [...w.sender_names] : [];
+  els.cfgSendersInput.value = "";
+  renderSenderChips();
+  els.cfgWahaSenderIds.value = Array.isArray(w.sender_ids) ? w.sender_ids.join(", ") : "";
+  els.cfgWahaPollInterval.value = String(w.poll_interval_seconds ?? 5);
+
+  els.cfgGeminiModel.value = g.model || "";
+  els.cfgGeminiCustomRules.value = g.custom_rules || "";
+  els.cfgGeminiFreeKey.value = "";
+  els.cfgGeminiPaidKey.value = "";
+
+  applySecretStatus(els.cfgWahaApiKeyStatus, els.cfgWahaApiKeyClear, w.api_key_status, false);
+  applySecretStatus(els.cfgGeminiFreeKeyStatus, els.cfgGeminiFreeKeyClear, g.free_api_key_status, false);
+  applySecretStatus(els.cfgGeminiPaidKeyStatus, els.cfgGeminiPaidKeyClear, g.paid_api_key_status, false);
+
+  if (data.runtime && data.runtime.config_path) {
+    els.cfgRuntimePath.textContent = data.runtime.config_path;
+  }
+
+  updateTranslateButtonTooltip();
+  renderLanguageRules();
+}
+
+function switchSettingsTab(tabName) {
+  state.settingsTab = tabName;
+  state.editingLangIndex = -1;
+  state.langDraft = null;
+
+  const isConfig = tabName === "config";
+  els.settingsTabConfig.classList.toggle("active", isConfig);
+  els.settingsTabConfig.setAttribute("aria-selected", String(isConfig));
+  els.settingsTabLanguages.classList.toggle("active", !isConfig);
+  els.settingsTabLanguages.setAttribute("aria-selected", String(!isConfig));
+
+  els.settingsPanelConfig.classList.toggle("active", isConfig);
+  els.settingsPanelLanguages.classList.toggle("active", !isConfig);
+  els.settingsSaveConfigBtn.classList.toggle("hidden", !isConfig);
+  els.settingsSaveIndicator.textContent = "";
+
+  if (!isConfig) renderLanguageRules();
+}
+
+async function openSettingsModal() {
+  state.settingsOpen = true;
+  state.editingLangIndex = -1;
+  state.langDraft = null;
+  els.settingsSaveIndicator.textContent = "Loading...";
+  els.settingsModal.classList.remove("hidden");
+  switchSettingsTab(state.settingsTab);
+  try {
+    const data = await api("/api/settings");
+    populateSettingsUI(data);
+    els.settingsSaveIndicator.textContent = "";
+  } catch (err) {
+    els.settingsSaveIndicator.textContent = "";
+    showToast(err.message || "Failed to load settings", true);
+  }
+}
+
+function closeSettingsModal() {
+  state.settingsOpen = false;
+  state.editingLangIndex = -1;
+  state.langDraft = null;
+  els.settingsModal.classList.add("hidden");
+}
+
+async function saveSettingsConfig() {
+  if (els.cfgSendersInput.value.trim()) {
+    commitSenderTokens(els.cfgSendersInput.value);
+    els.cfgSendersInput.value = "";
+  }
+  const senderIds = els.cfgWahaSenderIds.value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const timeoutNum = Number(els.cfgWahaTimeout.value || 15);
+  const pollNum = Number(els.cfgWahaPollInterval.value || 5);
+
+  const payload = {
+    waha: {
+      enabled: els.cfgWahaEnabled.checked,
+      listener_enabled: els.cfgWahaListenerEnabled.checked,
+      base_url: els.cfgWahaBaseUrl.value.trim(),
+      session: els.cfgWahaSession.value.trim(),
+      group_name: els.cfgWahaGroupName.value.trim(),
+      group_id: els.cfgWahaGroupId.value.trim(),
+      sender_names: [...state.settingsSenders],
+      sender_ids: senderIds,
+      timeout: timeoutNum,
+      poll_interval_seconds: pollNum,
+      clear_api_key: state.settingsClearSecrets.waha_api_key,
+    },
+    gemini: {
+      model: els.cfgGeminiModel.value.trim(),
+      custom_rules: els.cfgGeminiCustomRules.value,
+      clear_free_api_key: state.settingsClearSecrets.gemini_free_key,
+      clear_paid_api_key: state.settingsClearSecrets.gemini_paid_key,
+    },
+  };
+  if (els.cfgWahaApiKey.value.trim()) payload.waha.api_key = els.cfgWahaApiKey.value.trim();
+  if (els.cfgGeminiFreeKey.value.trim()) payload.gemini.free_api_key = els.cfgGeminiFreeKey.value.trim();
+  if (els.cfgGeminiPaidKey.value.trim()) payload.gemini.paid_api_key = els.cfgGeminiPaidKey.value.trim();
+
+  els.settingsSaveConfigBtn.disabled = true;
+  els.settingsSaveIndicator.textContent = "Saving...";
+  try {
+    const data = await api("/api/settings/config", { method: "PUT", json: payload });
+    populateSettingsUI(data);
+    els.settingsSaveIndicator.textContent = "Saved";
+    showToast("Settings saved");
+  } catch (err) {
+    els.settingsSaveIndicator.textContent = "";
+    showToast(err.message || "Failed to save settings", true);
+  } finally {
+    els.settingsSaveConfigBtn.disabled = false;
+  }
+}
+
+async function saveLanguageRules(nextRules, successMsg = "Languages saved") {
+  els.settingsSaveIndicator.textContent = "Saving...";
+  try {
+    const data = await api("/api/settings/languages", {
+      method: "PUT",
+      json: { translations: nextRules },
+    });
+    state.translations = Array.isArray(data.translations) ? data.translations : [];
+    state.languages = Array.isArray(data.languages) ? data.languages : state.languages;
+    state.editingLangIndex = -1;
+    state.langDraft = null;
+    updateTranslateButtonTooltip();
+    renderLanguageRules();
+    els.settingsSaveIndicator.textContent = "Saved";
+    if (successMsg) showToast(successMsg);
+    return true;
+  } catch (err) {
+    els.settingsSaveIndicator.textContent = "";
+    showToast(err.message || "Could not save languages", true);
+    return false;
+  }
+}
+
+function createLangCombobox({
+  languages,
+  excludeCodes = [],
+  initialCode = "",
+  placeholder = "Type to filter...",
+  autoOpen = false,
+  autoFocus = false,
+  onSelect,
+  onCancel,
+}) {
+  const excluded = new Set(excludeCodes.map((c) => (c || "").toLowerCase()));
+  const wrap = document.createElement("div");
+  wrap.className = "lang-combobox";
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "lang-combo-input";
+  input.placeholder = placeholder;
+  input.autocomplete = "off";
+  input.setAttribute("aria-label", placeholder);
+  const initialInfo = initialCode ? languages.find((l) => l.code === initialCode) : null;
+  if (initialInfo && !autoFocus) {
+    input.value = `${initialInfo.short} (${initialInfo.name})`;
+  }
+  wrap.appendChild(input);
+
+  const dropdown = document.createElement("div");
+  dropdown.className = "lang-dropdown hidden";
+  dropdown.setAttribute("role", "listbox");
+  wrap.appendChild(dropdown);
+
+  let filtered = [];
+  let highlightIdx = -1;
+  let picked = false;
+
+  const closeDropdown = () => {
+    dropdown.classList.add("hidden");
+    highlightIdx = -1;
+  };
+
+  const renderOptions = (query) => {
+    const q = (query || "").trim().toLowerCase();
+    filtered = languages.filter((lang) => {
+      if (excluded.has(lang.code.toLowerCase())) return false;
+      if (!q) return true;
+      return (
+        lang.name.toLowerCase().includes(q) ||
+        lang.short.toLowerCase().includes(q) ||
+        lang.code.toLowerCase().includes(q)
+      );
+    });
+    highlightIdx = filtered.length > 0 ? 0 : -1;
+    dropdown.innerHTML = "";
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "lang-dropdown-empty";
+      empty.textContent = "No matching language";
+      dropdown.appendChild(empty);
+    } else {
+      filtered.slice(0, 80).forEach((lang, idx) => {
+        const opt = document.createElement("button");
+        opt.type = "button";
+        opt.className = idx === highlightIdx ? "ac-option highlighted" : "ac-option";
+        opt.setAttribute("role", "option");
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = lang.name;
+        opt.appendChild(nameSpan);
+
+        const meta = document.createElement("span");
+        meta.className = "ac-option-meta";
+        meta.textContent = lang.short;
+        opt.appendChild(meta);
+
+        opt.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          picked = true;
+          input.value = `${lang.short} (${lang.name})`;
+          closeDropdown();
+          onSelect(lang);
+        });
+        dropdown.appendChild(opt);
+      });
+    }
+    dropdown.classList.remove("hidden");
+  };
+
+  input.addEventListener("focus", () => {
+    input.select();
+    renderOptions(autoFocus ? input.value : "");
+  });
+  input.addEventListener("input", () => {
+    renderOptions(input.value);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (dropdown.classList.contains("hidden")) renderOptions(input.value);
+      const maxIdx = Math.min(filtered.length, 80) - 1;
+      highlightIdx = Math.min(highlightIdx + 1, maxIdx);
+      highlightAc(dropdown, highlightIdx);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      highlightIdx = Math.max(highlightIdx - 1, 0);
+      highlightAc(dropdown, highlightIdx);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (highlightIdx >= 0 && filtered[highlightIdx]) {
+        const chosen = filtered[highlightIdx];
+        picked = true;
+        input.value = `${chosen.short} (${chosen.name})`;
+        closeDropdown();
+        onSelect(chosen);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeDropdown();
+      if (onCancel) onCancel();
+    }
+  });
+  input.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (picked) return;
+      closeDropdown();
+      if (onCancel) onCancel();
+    }, 140);
+  });
+
+  if (autoOpen) {
+    renderOptions("");
+  }
+  if (autoFocus) {
+    setTimeout(() => input.focus(), 0);
+  }
+  return wrap;
+}
+
+function renderLanguageRules() {
+  els.langRulesList.innerHTML = "";
+  const usedSources = new Set(state.translations.map((r) => r.source.toLowerCase()));
+
+  state.translations.forEach((rule, idx) => {
+    const row = document.createElement("div");
+    row.className = "lang-rule-row";
+
+    // Left delete × button
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "lang-delete-btn";
+    delBtn.title = `Delete ${langName(rule.source)} → ${langName(rule.target)}`;
+    delBtn.setAttribute("aria-label", `Delete ${langName(rule.source)} translation rule`);
+    delBtn.textContent = "×";
+    delBtn.addEventListener("click", async () => {
+      const next = state.translations.filter((_, i) => i !== idx);
+      await saveLanguageRules(next, `Removed ${langShort(rule.source)} → ${langShort(rule.target)}`);
+    });
+    row.appendChild(delBtn);
+
+    // Source pill
+    const srcPill = document.createElement("span");
+    srcPill.className = "lang-source-pill";
+    srcPill.textContent = langShort(rule.source);
+    srcPill.title = langName(rule.source);
+    row.appendChild(srcPill);
+
+    const arrow = document.createElement("span");
+    arrow.className = "lang-arrow";
+    arrow.textContent = "→";
+    arrow.setAttribute("aria-hidden", "true");
+    row.appendChild(arrow);
+
+    // Target clickable button or active searchable dropdown
+    if (state.editingLangIndex === idx) {
+      const combo = createLangCombobox({
+        languages: state.languages,
+        excludeCodes: [rule.source],
+        initialCode: rule.target,
+        placeholder: `Filter target language...`,
+        autoOpen: true,
+        autoFocus: true,
+        onSelect: async (lang) => {
+          if (lang.code === rule.target) {
+            state.editingLangIndex = -1;
+            renderLanguageRules();
+            return;
+          }
+          const next = state.translations.map((r, i) =>
+            i === idx ? { source: r.source, target: lang.code } : r
+          );
+          await saveLanguageRules(next, `Updated ${langShort(rule.source)} → ${lang.short}`);
+        },
+        onCancel: () => {
+          if (state.editingLangIndex === idx) {
+            state.editingLangIndex = -1;
+            renderLanguageRules();
+          }
+        },
+      });
+      row.appendChild(combo);
+    } else {
+      const targetBtn = document.createElement("button");
+      targetBtn.type = "button";
+      targetBtn.className = "lang-target-btn";
+      targetBtn.title = `Click to change target language (${langName(rule.target)})`;
+      targetBtn.setAttribute(
+        "aria-label",
+        `Change target language for ${langName(rule.source)}, currently ${langName(rule.target)}`
+      );
+
+      const tLabel = document.createElement("span");
+      tLabel.textContent = langShort(rule.target);
+      targetBtn.appendChild(tLabel);
+
+      const caret = document.createElement("span");
+      caret.className = "lang-caret";
+      caret.textContent = "▾";
+      caret.setAttribute("aria-hidden", "true");
+      targetBtn.appendChild(caret);
+
+      targetBtn.addEventListener("click", () => {
+        state.langDraft = null;
+        state.editingLangIndex = idx;
+        renderLanguageRules();
+      });
+      row.appendChild(targetBtn);
+    }
+
+    els.langRulesList.appendChild(row);
+  });
+
+  if (state.translations.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "settings-hint muted";
+    empty.textContent = 'No translation rules yet. Click "Add translation" below to add one.';
+    els.langRulesList.appendChild(empty);
+  }
+
+  // Draft row (Add translation)
+  els.langDraftContainer.innerHTML = "";
+  if (state.langDraft) {
+    els.langDraftContainer.classList.remove("hidden");
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "lang-delete-btn";
+    cancelBtn.title = "Cancel new translation";
+    cancelBtn.setAttribute("aria-label", "Cancel new translation");
+    cancelBtn.textContent = "×";
+    cancelBtn.addEventListener("click", () => {
+      state.langDraft = null;
+      renderLanguageRules();
+    });
+    els.langDraftContainer.appendChild(cancelBtn);
+
+    const srcCombo = createLangCombobox({
+      languages: state.languages,
+      excludeCodes: [...usedSources],
+      initialCode: state.langDraft.source,
+      placeholder: "From language...",
+      autoFocus: !state.langDraft.source,
+      onSelect: (lang) => {
+        state.langDraft.source = lang.code;
+        if (state.langDraft.target === lang.code) {
+          state.langDraft.target = "";
+        }
+        renderLanguageRules();
+      },
+    });
+    els.langDraftContainer.appendChild(srcCombo);
+
+    const arrow = document.createElement("span");
+    arrow.className = "lang-arrow";
+    arrow.textContent = "→";
+    arrow.setAttribute("aria-hidden", "true");
+    els.langDraftContainer.appendChild(arrow);
+
+    const dstExclude = state.langDraft.source ? [state.langDraft.source] : [];
+    const dstCombo = createLangCombobox({
+      languages: state.languages,
+      excludeCodes: dstExclude,
+      initialCode: state.langDraft.target,
+      placeholder: "To language...",
+      autoFocus: Boolean(state.langDraft.source && !state.langDraft.target),
+      onSelect: (lang) => {
+        state.langDraft.target = lang.code;
+        applyBtn.disabled = !(state.langDraft.source && state.langDraft.target);
+      },
+    });
+    els.langDraftContainer.appendChild(dstCombo);
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.id = "lang-draft-apply-btn";
+    applyBtn.className = "btn btn-primary btn-sm lang-draft-apply";
+    applyBtn.textContent = "Apply";
+    applyBtn.disabled = !(state.langDraft.source && state.langDraft.target);
+    applyBtn.addEventListener("click", async () => {
+      if (!state.langDraft || !state.langDraft.source || !state.langDraft.target) return;
+      const next = [
+        ...state.translations,
+        { source: state.langDraft.source, target: state.langDraft.target },
+      ];
+      await saveLanguageRules(
+        next,
+        `Added ${langShort(state.langDraft.source)} → ${langShort(state.langDraft.target)}`
+      );
+    });
+    els.langDraftContainer.appendChild(applyBtn);
+  } else {
+    els.langDraftContainer.classList.add("hidden");
+  }
+
+  const remainingSources = state.languages.filter(
+    (lang) => !usedSources.has(lang.code.toLowerCase())
+  );
+  els.langAddBtn.disabled = Boolean(state.langDraft) || remainingSources.length === 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1957,6 +2601,92 @@ function bindEvents() {
     if (files && files.length) uploadImages(files);
   });
 
+  // Settings Modal
+  els.settingsBtn.addEventListener("click", openSettingsModal);
+  els.settingsModalClose.addEventListener("click", closeSettingsModal);
+  els.settingsCancelBtn.addEventListener("click", closeSettingsModal);
+  els.settingsModal.addEventListener("click", (e) => {
+    if (e.target === els.settingsModal) closeSettingsModal();
+  });
+  els.settingsTabConfig.addEventListener("click", () => switchSettingsTab("config"));
+  els.settingsTabLanguages.addEventListener("click", () => switchSettingsTab("languages"));
+  els.settingsSaveConfigBtn.addEventListener("click", saveSettingsConfig);
+
+  // Settings Config: Contacts to follow chips
+  els.cfgSendersBox.addEventListener("click", () => els.cfgSendersInput.focus());
+  els.cfgSendersInput.addEventListener("input", () => {
+    if (els.cfgSendersInput.value.includes(",")) {
+      const parts = els.cfgSendersInput.value.split(",");
+      const remainder = parts.pop() || "";
+      els.cfgSendersInput.value = remainder.trimStart();
+      commitSenderTokens(parts.join(","));
+    }
+  });
+  els.cfgSendersInput.addEventListener("keydown", (e) => {
+    if (e.key === ",") {
+      e.preventDefault();
+      commitSenderTokens(els.cfgSendersInput.value);
+      els.cfgSendersInput.value = "";
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (els.cfgSendersInput.value.trim()) {
+        commitSenderTokens(els.cfgSendersInput.value);
+        els.cfgSendersInput.value = "";
+      }
+    } else if (
+      e.key === "Backspace" &&
+      !els.cfgSendersInput.value &&
+      state.settingsSenders.length > 0
+    ) {
+      state.settingsSenders.pop();
+      renderSenderChips();
+    }
+  });
+  els.cfgSendersInput.addEventListener("paste", (e) => {
+    const text = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+    if (text.includes(",")) {
+      e.preventDefault();
+      commitSenderTokens(text);
+      els.cfgSendersInput.value = "";
+    }
+  });
+
+  // Settings Config: Secret Clear / Undo buttons
+  els.cfgWahaApiKeyClear.addEventListener("click", () => {
+    state.settingsClearSecrets.waha_api_key = !state.settingsClearSecrets.waha_api_key;
+    applySecretStatus(
+      els.cfgWahaApiKeyStatus,
+      els.cfgWahaApiKeyClear,
+      state.settingsConfig?.waha?.api_key_status,
+      state.settingsClearSecrets.waha_api_key
+    );
+  });
+  els.cfgGeminiFreeKeyClear.addEventListener("click", () => {
+    state.settingsClearSecrets.gemini_free_key = !state.settingsClearSecrets.gemini_free_key;
+    applySecretStatus(
+      els.cfgGeminiFreeKeyStatus,
+      els.cfgGeminiFreeKeyClear,
+      state.settingsConfig?.gemini?.free_api_key_status,
+      state.settingsClearSecrets.gemini_free_key
+    );
+  });
+  els.cfgGeminiPaidKeyClear.addEventListener("click", () => {
+    state.settingsClearSecrets.gemini_paid_key = !state.settingsClearSecrets.gemini_paid_key;
+    applySecretStatus(
+      els.cfgGeminiPaidKeyStatus,
+      els.cfgGeminiPaidKeyClear,
+      state.settingsConfig?.gemini?.paid_api_key_status,
+      state.settingsClearSecrets.gemini_paid_key
+    );
+  });
+
+  // Settings Languages: Add translation
+  els.langAddBtn.addEventListener("click", () => {
+    state.editingLangIndex = -1;
+    state.langDraft = { source: "", target: "" };
+    renderLanguageRules();
+  });
+
   // Confirm modal
   els.confirmCancelBtn.addEventListener("click", () => closeConfirm(false));
   els.confirmOkBtn.addEventListener("click", () => closeConfirm(true));
@@ -1982,6 +2712,15 @@ function bindEvents() {
     }
     if (!els.confirmModal.classList.contains("hidden")) {
       if (e.key === "Escape") closeConfirm(false);
+      return;
+    }
+    if (!els.settingsModal.classList.contains("hidden") && e.key === "Escape") {
+      if (state.editingLangIndex !== -1) {
+        state.editingLangIndex = -1;
+        renderLanguageRules();
+      } else {
+        closeSettingsModal();
+      }
       return;
     }
     if (!els.itemModal.classList.contains("hidden") && e.key === "Escape") {

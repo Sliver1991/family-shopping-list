@@ -44,6 +44,12 @@
           <span class="sync-status" id="sync-status" title="Live sync connecting..." aria-label="Sync status">
             <span class="sync-dot" id="sync-dot"></span>
           </span>
+          <button type="button" class="icon-btn" id="settings-btn" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
           <button type="button" class="icon-btn" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="5"></circle>
@@ -413,6 +419,194 @@
         <div class="modal-footer-right">
           <span class="save-indicator muted" id="item-save-indicator"></span>
           <button type="button" class="btn btn-primary" id="item-modal-done-btn">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-sheet settings-modal-sheet">
+      <div class="modal-header">
+        <h2 class="settings-title" id="settings-modal-title">Settings</h2>
+        <button type="button" class="icon-btn" id="settings-modal-close" aria-label="Close settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true" data-settings-tab="config" id="settings-tab-config">
+          Config
+        </button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="languages" id="settings-tab-languages">
+          Languages
+        </button>
+      </div>
+
+      <div class="modal-body settings-modal-body">
+        <!-- CONFIG TAB -->
+        <div class="settings-panel active" id="settings-panel-config" role="tabpanel" aria-labelledby="settings-tab-config">
+          <div class="settings-section">
+            <h3 class="settings-section-title">WhatsApp Group Sync (WAHA)</h3>
+
+            <label class="checkbox-label settings-checkbox">
+              <input type="checkbox" id="cfg-waha-enabled">
+              <span>Sync public tunnel URL to group description</span>
+            </label>
+
+            <div class="settings-grid">
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-base-url">WAHA Base URL</label>
+                <input type="url" id="cfg-waha-base-url" class="text-input settings-input" placeholder="http://127.0.0.1:3000" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-session">Session</label>
+                <input type="text" id="cfg-waha-session" class="text-input settings-input" placeholder="default" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-group-name">WhatsApp Group Name</label>
+                <input type="text" id="cfg-waha-group-name" class="text-input settings-input" dir="auto" placeholder="Magazin" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-group-id">Group ID (Optional)</label>
+                <input type="text" id="cfg-waha-group-id" class="text-input settings-input" placeholder="123456@g.us" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="settings-grid">
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label class="field-label" for="cfg-waha-api-key">WAHA API Key</label>
+                  <span class="secret-status" id="cfg-waha-api-key-status">Not set</span>
+                </div>
+                <div class="secret-input-row">
+                  <input type="password" id="cfg-waha-api-key" class="text-input settings-input" placeholder="Leave blank to keep current" autocomplete="new-password">
+                  <button type="button" class="btn btn-outline btn-sm hidden" id="cfg-waha-api-key-clear">Clear</button>
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-timeout">Request Timeout (sec)</label>
+                <input type="number" id="cfg-waha-timeout" class="text-input settings-input" min="1" max="120" step="1" placeholder="15">
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3 class="settings-section-title">WhatsApp Message Listener</h3>
+
+            <label class="checkbox-label settings-checkbox">
+              <input type="checkbox" id="cfg-waha-listener-enabled">
+              <span>Auto-import shopping messages from WhatsApp</span>
+            </label>
+
+            <div class="field-group">
+              <label class="field-label" for="cfg-senders-input">Contacts to follow</label>
+              <div class="tag-chip-box" id="cfg-senders-box">
+                <div class="tag-chips-list" id="cfg-senders-list"></div>
+                <input
+                  type="text"
+                  id="cfg-senders-input"
+                  class="tag-chip-input"
+                  dir="auto"
+                  placeholder="Type contact name, press comma..."
+                  autocomplete="off"
+                >
+              </div>
+              <span class="field-hint">Type a WhatsApp contact name or pushname and press comma (<code>,</code>) or Enter.</span>
+            </div>
+
+            <div class="settings-grid">
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-sender-ids">Explicit Sender IDs (Optional)</label>
+                <input type="text" id="cfg-waha-sender-ids" class="text-input settings-input" placeholder="1234@lid, 9725...@c.us" autocomplete="off">
+                <span class="field-hint">Comma-separated JIDs or LIDs if matching by ID.</span>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfg-waha-poll-interval">Poll Interval (sec)</label>
+                <input type="number" id="cfg-waha-poll-interval" class="text-input settings-input" min="2" max="300" step="1" placeholder="5">
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3 class="settings-section-title">Gemini AI Parser</h3>
+
+            <div class="field-group">
+              <label class="field-label" for="cfg-gemini-model">Gemini Model</label>
+              <input type="text" id="cfg-gemini-model" class="text-input settings-input" placeholder="gemini-3.5-flash-lite" autocomplete="off">
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="cfg-gemini-custom-rules">Household Parsing Rules</label>
+              <textarea
+                id="cfg-gemini-custom-rules"
+                class="notes-textarea"
+                dir="auto"
+                rows="3"
+                placeholder="Example: Хлеб means לחם שחור, bulka means לחם"
+              ></textarea>
+            </div>
+
+            <div class="settings-grid">
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label class="field-label" for="cfg-gemini-free-key">Free API Key</label>
+                  <span class="secret-status" id="cfg-gemini-free-key-status">Not set</span>
+                </div>
+                <div class="secret-input-row">
+                  <input type="password" id="cfg-gemini-free-key" class="text-input settings-input" placeholder="Leave blank to keep current" autocomplete="new-password">
+                  <button type="button" class="btn btn-outline btn-sm hidden" id="cfg-gemini-free-key-clear">Clear</button>
+                </div>
+              </div>
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label class="field-label" for="cfg-gemini-paid-key">Paid Fallback Key</label>
+                  <span class="secret-status" id="cfg-gemini-paid-key-status">Not set</span>
+                </div>
+                <div class="secret-input-row">
+                  <input type="password" id="cfg-gemini-paid-key" class="text-input settings-input" placeholder="Leave blank to keep current" autocomplete="new-password">
+                  <button type="button" class="btn btn-outline btn-sm hidden" id="cfg-gemini-paid-key-clear">Clear</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-runtime muted" id="cfg-runtime-info">
+            <div>Config file: <code id="cfg-runtime-path">data/config.json</code></div>
+            <div>Changes to WAHA, Gemini, and Languages apply live without restarting.</div>
+          </div>
+        </div>
+
+        <!-- LANGUAGES TAB -->
+        <div class="settings-panel settings-lang-panel" id="settings-panel-languages" role="tabpanel" aria-labelledby="settings-tab-languages">
+          <p class="settings-hint muted">
+            Configure how the Translate button translates item names. Click the target language to change it. Each source language can appear only once.
+          </p>
+
+          <div class="lang-rules-list" id="lang-rules-list"></div>
+
+          <div class="lang-draft-row hidden" id="lang-draft-container"></div>
+
+          <div class="lang-add-wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="lang-add-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Add translation</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" id="settings-footer">
+        <span class="save-indicator muted" id="settings-save-indicator"></span>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-outline" id="settings-cancel-btn">Close</button>
+          <button type="button" class="btn btn-primary" id="settings-save-config-btn">Save Config</button>
         </div>
       </div>
     </div>
