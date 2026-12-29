@@ -2,8 +2,9 @@
 
 Features:
 - Runs invisibly in the system tray via pythonw.exe (single-instance guarded).
-- Right-click tray menu has two items: "Log Window" (auto-refreshing) and "Close Server".
-- Double-clicking the tray icon opens the current trycloudflare.com URL (or local URL).
+- Right-click tray menu has three items: "Copy URL" (copies the trycloudflare.com URL),
+  "Log Window" (auto-refreshing), and "Close Server".
+- Double-clicking the tray icon opens the local URL (e.g. http://127.0.0.1:8765).
 - Automatically restarts run_webapp.py on crash or tunnel exit with backoff.
 - Optional Windows auto-launch + Windows-level auto-restart via Scheduled Task (HKCU Run fallback).
 """
@@ -50,10 +51,18 @@ AUTOSTART_TASK_NAME = "FamilyShoppingListWebApp"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 _LOCAL_URL_RE = re.compile(r"Local URL:\s*(https?://\S+)", re.IGNORECASE)
+_UVICORN_URL_RE = re.compile(r"Uvicorn running on\s*(https?://\S+)", re.IGNORECASE)
 _PUBLIC_URL_RE = re.compile(r"Public URL:\s*(https://\S+)", re.IGNORECASE)
 _TIMESTAMP_PREFIX_RE = re.compile(r"^\[\d{2}:\d{2}:\d{2}\]")
 _BACKOFF_STEPS = (3, 5, 10, 15, 30)
 DOCKER_TUNNEL_PREFIXES = ("shopping_cf_tunnel_", "shopping_cf_named_")
+
+
+def _normalize_local_url(url: str) -> str:
+    cleaned = (url or "").strip().rstrip("/")
+    cleaned = cleaned.replace("://0.0.0.0:", "://127.0.0.1:")
+    cleaned = cleaned.replace("://[::]:", "://127.0.0.1:")
+    return cleaned
 
 from webapp.vendor.cloudflare_tunnel import TRYCLOUDFLARE_URL_RE, cleanup_docker_tunnels
 from webapp.vendor.win_autostart import (
@@ -280,12 +289,17 @@ class ServerSupervisor(QObject):
             self._set_status("running")
             return
 
-        local_match = _LOCAL_URL_RE.search(line)
+        local_match = _LOCAL_URL_RE.search(line) or _UVICORN_URL_RE.search(line)
         if local_match:
-            self.local_url = local_match.group(1).rstrip("/")
+            normalized = _normalize_local_url(local_match.group(1))
+            changed = normalized != self.local_url
+            self.local_url = normalized
             if self.tunnel_disabled and not self.public_url:
-                self.url_changed.emit(self.local_url)
+                if changed:
+                    self.url_changed.emit(self.local_url)
                 self._set_status("running")
+            elif changed and self.status == "starting":
+                self._set_status(self.status)
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -430,6 +444,12 @@ class ServerSupervisor(QObject):
             self._thread.join(timeout=6.0)
         self._set_status("stopped")
 
+    def preferred_local_url(self) -> str:
+        return _normalize_local_url(self.local_url) if self.local_url else ""
+
+    def preferred_public_url(self) -> str:
+        return self.public_url
+
     def preferred_open_url(self) -> str:
         if self.public_url:
             return self.public_url
@@ -560,7 +580,7 @@ def build_tray_controller(
     app: QApplication,
     supervisor: ServerSupervisor,
 ) -> tuple[QSystemTrayIcon, LogWindow, QMenu]:
-    """Create the tray icon, exact 2-item right-click menu, and auto-refreshing log window."""
+    """Create the tray icon, right-click menu (Copy URL / Log Window / Close Server), and log window."""
     app.setQuitOnLastWindowClosed(False)
     log_window = LogWindow(supervisor)
 
@@ -568,6 +588,31 @@ def build_tray_controller(
     tray.setToolTip("Family Shopping List — Starting...")
 
     menu = QMenu()
+
+    act_copy_url = QAction("Copy URL", menu)
+    act_copy_url.setEnabled(bool(supervisor.preferred_public_url()))
+
+    def _copy_public_url() -> None:
+        url = supervisor.preferred_public_url()
+        if url:
+            QApplication.clipboard().setText(url)
+            tray.showMessage(
+                "Family Shopping List",
+                f"Copied Cloudflare URL to clipboard\n{url}",
+                QSystemTrayIcon.MessageIcon.Information,
+                2500,
+            )
+        else:
+            tray.showMessage(
+                "Family Shopping List",
+                "Cloudflare URL is not ready yet — try again in a moment.",
+                QSystemTrayIcon.MessageIcon.Information,
+                3000,
+            )
+
+    act_copy_url.triggered.connect(_copy_public_url)
+    menu.addAction(act_copy_url)
+
     act_logs = QAction("Log Window", menu)
     act_logs.triggered.connect(log_window.show_and_focus)
     menu.addAction(act_logs)
@@ -587,13 +632,13 @@ def build_tray_controller(
 
     def _on_activated(reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
-            url = supervisor.preferred_open_url()
+            url = supervisor.preferred_local_url()
             if url:
                 webbrowser.open(url)
             else:
                 tray.showMessage(
                     "Family Shopping List",
-                    "Tunnel is still starting — try again in a moment.",
+                    "Local server is still starting — try again in a moment.",
                     QSystemTrayIcon.MessageIcon.Information,
                     3000,
                 )
@@ -602,6 +647,7 @@ def build_tray_controller(
 
     def _on_status(status: str, public_url: str) -> None:
         tray.setIcon(create_tray_icon(status))
+        act_copy_url.setEnabled(bool(public_url))
         url = public_url or (supervisor.local_url if supervisor.tunnel_disabled else "")
         if url:
             tray.setToolTip(f"Family Shopping List — {status.title()}\n{url}")

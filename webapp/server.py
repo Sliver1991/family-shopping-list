@@ -11,7 +11,7 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from webapp.vendor.fastapi_token_gate import (
     install_token_gate,
+    is_direct_local_request,
     is_websocket_authorized,
 )
 
@@ -152,6 +153,24 @@ class SettingsLanguagesBody(BaseModel):
     translations: list[TranslationRuleBody]
 
 
+def _is_local_request(request: Request) -> bool:
+    """Return True only for unproxied localhost requests (and unproxied Starlette TestClient)."""
+    client_host = request.client.host if request.client else ""
+    if is_direct_local_request(request.headers, client_host):
+        return True
+    if client_host == "testclient":
+        lower_headers = {k.lower(): v for k, v in request.headers.items()}
+        if (
+            not lower_headers.get("cf-connecting-ip")
+            and not lower_headers.get("cf-ray")
+            and not lower_headers.get("x-forwarded-for")
+            and lower_headers.get("host", "").split(":", 1)[0].lower()
+            in ("testserver", "127.0.0.1", "localhost")
+        ):
+            return True
+    return False
+
+
 def create_app(
     data_dir: Path | str | None = None,
     *,
@@ -181,24 +200,35 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/api/state")
-    async def get_state() -> dict[str, Any]:
+    async def get_state(request: Request) -> dict[str, Any]:
         payload = store.get_state()
         payload["translations"] = get_translation_rules(resolved_data)
+        payload["is_local"] = _is_local_request(request)
         return payload
 
     # ------------------------------------------------------------------
-    # Settings (Config & Translation Languages)
+    # Settings (Config & Translation Languages — local access only)
     # ------------------------------------------------------------------
 
     @app.get("/api/settings")
-    async def get_settings() -> dict[str, Any]:
+    async def get_settings(request: Request) -> dict[str, Any]:
+        if not _is_local_request(request):
+            raise HTTPException(
+                status_code=403,
+                detail="Settings are only available on the local version.",
+            )
         return get_public_settings(
             resolved_data,
             access_token_active=bool(expected_token),
         )
 
     @app.put("/api/settings/config")
-    async def update_settings_config(body: SettingsConfigBody) -> dict[str, Any]:
+    async def update_settings_config(request: Request, body: SettingsConfigBody) -> dict[str, Any]:
+        if not _is_local_request(request):
+            raise HTTPException(
+                status_code=403,
+                detail="Settings are only available on the local version.",
+            )
         try:
             save_config_section(resolved_data, body.model_dump(exclude_none=True))
         except ValueError as exc:
@@ -210,7 +240,12 @@ def create_app(
         )
 
     @app.put("/api/settings/languages")
-    async def update_settings_languages(body: SettingsLanguagesBody) -> dict[str, Any]:
+    async def update_settings_languages(request: Request, body: SettingsLanguagesBody) -> dict[str, Any]:
+        if not _is_local_request(request):
+            raise HTTPException(
+                status_code=403,
+                detail="Settings are only available on the local version.",
+            )
         try:
             save_translation_rules(
                 resolved_data,

@@ -9,6 +9,7 @@ const state = {
   translations: [],
   languages: [],
   settingsConfig: null,
+  isLocal: false,
   settingsOpen: false,
   settingsTab: "config",
   settingsSenders: [],
@@ -277,6 +278,13 @@ async function refreshState() {
     state.allItems = sortByName(data.all_items || []);
     state.tags = data.tags || [];
     state.logs = data.logs || [];
+    state.isLocal = Boolean(data.is_local);
+    if (els.settingsBtn) {
+      els.settingsBtn.classList.toggle("hidden", !state.isLocal);
+    }
+    if (!state.isLocal && state.settingsOpen) {
+      closeSettingsModal();
+    }
     if (Array.isArray(data.translations)) {
       state.translations = data.translations;
       updateTranslateButtonTooltip();
@@ -1888,6 +1896,7 @@ function switchSettingsTab(tabName) {
 }
 
 async function openSettingsModal() {
+  if (!state.isLocal) return;
   state.settingsOpen = true;
   state.editingLangIndex = -1;
   state.langDraft = null;

@@ -83,7 +83,7 @@ while True:
     assert sup._proc is None
 
 
-def test_tray_menu_two_items_hide_on_close_and_double_click(
+def test_tray_menu_copy_url_hide_on_close_and_double_click_local(
     qapp: QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -95,7 +95,8 @@ def test_tray_menu_two_items_hide_on_close_and_double_click(
     tray, log_window, menu = tray_webapp.build_tray_controller(qapp, sup)
 
     actions = menu.actions()
-    assert [a.text() for a in actions] == ["Log Window", "Close Server"]
+    assert [a.text() for a in actions] == ["Copy URL", "Log Window", "Close Server"]
+    assert not actions[0].isEnabled(), "Copy URL should be disabled before public URL is ready"
 
     # Showing and closing LogWindow hides it instead of quitting
     log_window.show()
@@ -105,18 +106,31 @@ def test_tray_menu_two_items_hide_on_close_and_double_click(
     assert not log_window.isVisible()
 
     # Clicking "Log Window" restores it
-    actions[0].trigger()
+    actions[1].trigger()
     QApplication.processEvents()
     assert log_window.isVisible()
     log_window.hide()
 
-    # Double-click opens detected trycloudflare URL
+    # Uvicorn bind line populates local_url (normalizing 0.0.0.0 -> 127.0.0.1)
+    sup._scan_urls("INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)")
+    assert sup.local_url == "http://127.0.0.1:8765"
+
+    # Public URL enables "Copy URL" and clicking it copies the Cloudflare URL to clipboard
+    QApplication.clipboard().clear()
+    sup.public_url = "https://family-test.trycloudflare.com/k/tok123"
+    sup.status_changed.emit("running", sup.public_url)
+    QApplication.processEvents()
+    assert actions[0].isEnabled()
+    actions[0].trigger()
+    QApplication.processEvents()
+    assert QApplication.clipboard().text() == "https://family-test.trycloudflare.com/k/tok123"
+
+    # Double-click opens the local URL, NOT the trycloudflare URL
     mock_open = MagicMock()
     monkeypatch.setattr(tray_webapp.webbrowser, "open", mock_open)
-    sup.public_url = "https://family-test.trycloudflare.com"
     tray.activated.emit(QSystemTrayIcon.ActivationReason.DoubleClick)
     QApplication.processEvents()
-    mock_open.assert_called_once_with("https://family-test.trycloudflare.com")
+    mock_open.assert_called_once_with("http://127.0.0.1:8765")
 
     # Log window auto-appends incoming lines
     sup.log_line.emit("[12:00:00] Hello from test server")

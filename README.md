@@ -84,7 +84,7 @@ Install desktop dependencies (adds `PyQt6` and `psutil`):
 pip install -r requirements-desktop.txt
 ```
 
-Launch invisibly in the system tray (double-click icon to open URL; right-click for **Log Window** / **Close Server**):
+Launch invisibly in the system tray (double-click icon to open local URL; right-click for **Copy URL** / **Log Window** / **Close Server**):
 
 ```bash
 run_webapp.bat
@@ -108,7 +108,7 @@ python tray_webapp.py --uninstall-autostart
 
 ## Configuration & Optional WAHA + Gemini Integration
 
-You can configure WAHA, Gemini, and translation rules directly inside the web app via **Settings** (gear icon in the header). Changes are saved atomically to `data/config.json` and take effect live without restarting the server. API keys are masked in the UI (`Configured in config` / `From env`).
+You can configure WAHA, Gemini, and translation rules directly inside the local web app via **Settings** (gear icon in the header — visible only on the local version). Changes are saved atomically to `data/config.json` and take effect live without restarting the server. API keys are masked in the UI (`Configured in config` / `From env`).
 
 Environment variables can still be passed for container/cloud deployments (see [`.env.example`](.env.example)).
 

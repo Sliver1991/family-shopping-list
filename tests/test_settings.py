@@ -375,3 +375,35 @@ def test_multi_contact_waha_listener_and_live_reload(
         await asyncio.wait_for(task, timeout=3.0)
 
     asyncio.run(_run_reload())
+
+
+def test_settings_restricted_to_local_requests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _clear_waha_gemini_env(monkeypatch)
+    app = create_app(data_dir=tmp_path / "data", access_token="tokSecret")
+
+    # Direct localhost (no proxy headers) -> is_local=True and settings allowed
+    with TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000)) as local_c:
+        state_local = local_c.get("/api/state", headers={"Host": "127.0.0.1:8765"})
+        assert state_local.status_code == 200
+        assert state_local.json()["is_local"] is True
+        assert local_c.get("/api/settings", headers={"Host": "127.0.0.1:8765"}).status_code == 200
+
+    # Proxied / Cloudflare request (even with valid token cookie) -> is_local=False and 403 on settings
+    ext_headers = {
+        "CF-Connecting-IP": "1.2.3.4",
+        "X-Forwarded-Proto": "https",
+        "Cookie": "shopping_access=tokSecret",
+    }
+    with TestClient(app, base_url="https://demo.trycloudflare.com") as ext_c:
+        state_ext = ext_c.get("/api/state", headers=ext_headers)
+        assert state_ext.status_code == 200
+        assert state_ext.json()["is_local"] is False
+        assert ext_c.get("/api/settings", headers=ext_headers).status_code == 403
+        assert ext_c.put("/api/settings/config", headers=ext_headers, json={}).status_code == 403
+        assert (
+            ext_c.put("/api/settings/languages", headers=ext_headers, json={"translations": []}).status_code
+            == 403
+        )
+
